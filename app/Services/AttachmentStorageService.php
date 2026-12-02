@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -22,7 +23,7 @@ class AttachmentStorageService
                 continue;
             }
 
-            $path = $file->store($directory, 'public');
+            $path = $file->store($directory, $this->uploadsDiskName());
             $stored[] = [
                 'name' => $file->getClientOriginalName(),
                 'path' => $path,
@@ -80,7 +81,7 @@ class AttachmentStorageService
             return;
         }
 
-        Storage::disk('public')->delete($path);
+        $this->uploadsDisk()->delete($path);
     }
 
     public function isPreviewable(?string $mimeType, string $name = ''): bool
@@ -101,18 +102,20 @@ class AttachmentStorageService
         $name = $fileMeta['name'] ?? basename($path);
         $mime = $fileMeta['mime_type'] ?? 'application/octet-stream';
 
-        if (! $path || ! Storage::disk('public')->exists($path)) {
+        $disk = $this->uploadsDisk();
+
+        if (! $path || ! $disk->exists($path)) {
             abort(404, 'Berkas tidak ditemukan.');
         }
 
         if ($inline && $this->isPreviewable($mime, $name)) {
-            return Storage::disk('public')->response($path, $name, [
+            return $disk->response($path, $name, [
                 'Content-Type' => $mime,
                 'Content-Disposition' => 'inline; filename="' . addslashes($name) . '"',
             ]);
         }
 
-        return Storage::disk('public')->download($path, $name);
+        return $disk->download($path, $name);
     }
 
     public static function formatBytes(int $bytes): string
@@ -126,5 +129,18 @@ class AttachmentStorageService
         }
 
         return round($bytes / 1048576, 1) . ' MB';
+    }
+
+    private function uploadsDiskName(): string
+    {
+        return (string) config('filesystems.uploads_disk', 'public');
+    }
+
+    private function uploadsDisk(): FilesystemAdapter
+    {
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk($this->uploadsDiskName());
+
+        return $disk;
     }
 }

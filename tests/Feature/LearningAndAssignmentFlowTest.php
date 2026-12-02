@@ -48,6 +48,7 @@ class LearningAndAssignmentFlowTest extends TestCase
 
     public function test_material_creation_progress_toggle_and_comments_work(): void
     {
+        config(['filesystems.uploads_disk' => 'public']);
         Storage::fake('public');
         [$classroom, $teacher, $student] = $this->createClassWithTeacherAndStudent();
 
@@ -100,8 +101,10 @@ class LearningAndAssignmentFlowTest extends TestCase
 
     public function test_assignment_submit_unsubmit_late_detection_and_split_view_grading(): void
     {
-        Storage::fake('public');
+        config(['filesystems.uploads_disk' => 's3']);
+        Storage::fake('s3');
         [$classroom, $teacher, $student] = $this->createClassWithTeacherAndStudent();
+        $assignmentFile = UploadedFile::fake()->create('lembar-kerja.pdf', 150, 'application/pdf');
 
         // On-time assignment
         $this->actingAs($teacher)->post(route('assignments.store', $classroom), [
@@ -109,9 +112,20 @@ class LearningAndAssignmentFlowTest extends TestCase
             'instructions' => 'Kerjakan dengan teliti.',
             'due_at' => now()->addDays(2)->format('Y-m-d\TH:i'),
             'max_points' => 100,
+            'attachments' => [$assignmentFile],
         ])->assertRedirect();
 
         $assignment = Assignment::query()->where('title', 'Tugas Tepat Waktu')->firstOrFail();
+        $this->assertCount(1, $assignment->attachments);
+        Storage::disk('s3')->assertExists($assignment->attachments[0]['path']);
+
+        $this->actingAs($student)
+            ->get(route('assignments.attachments.show', [$classroom, $assignment, 0]))
+            ->assertOk();
+        $this->actingAs($teacher)
+            ->get(route('assignments.attachments.show', [$classroom, $assignment, 0]))
+            ->assertOk();
+
         $answerFile = UploadedFile::fake()->create('jawaban.pdf', 150, 'application/pdf');
 
         // Student turns in before deadline
